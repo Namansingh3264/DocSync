@@ -4,7 +4,7 @@ import React, { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
 import { useToast } from '@/context/ToastContext';
-import { UploadCloud, FileText, CheckCircle, AlertCircle, X, FileCode, File } from 'lucide-react';
+import { UploadCloud, FileText, X, FileCode, File } from 'lucide-react';
 
 interface FileUploadModalProps {
   isOpen: boolean;
@@ -90,7 +90,8 @@ export default function FileUploadModal({
         onInsertContent(data.parsed.content, data.parsed.title);
         onClose();
       }
-    } catch (err: any) {
+    } catch (cause) {
+      const err=cause instanceof Error?cause:new Error('Request failed')
       showToast(err.message, 'error');
     } finally {
       setIsUploading(false);
@@ -99,7 +100,7 @@ export default function FileUploadModal({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <UploadCloud size={20} style={{ color: 'var(--primary)' }} />

@@ -1,4 +1,5 @@
 import { marked } from 'marked';
+import JSZip from 'jszip'
 import mammoth from 'mammoth';
 
 export interface ParsedDocumentResult {
@@ -26,7 +27,7 @@ export async function parseUploadedFile(
   const buffer = Buffer.isBuffer(fileBuffer) ? fileBuffer : Buffer.from(fileBuffer);
 
   if (ext === 'md' || ext === 'markdown') {
-    const rawText = buffer.toString('utf-8');
+    const rawText = new TextDecoder('utf-8',{fatal:true}).decode(buffer);
     // Parse markdown to HTML
     const html = await marked.parse(rawText, { gfm: true, breaks: true });
     return {
@@ -38,7 +39,7 @@ export async function parseUploadedFile(
   }
 
   if (ext === 'txt') {
-    const rawText = buffer.toString('utf-8');
+    const rawText = new TextDecoder('utf-8',{fatal:true}).decode(buffer);
     // Convert plain text lines into paragraphs
     const paragraphs = rawText
       .split(/\r?\n\r?\n/)
@@ -63,6 +64,10 @@ export async function parseUploadedFile(
   }
 
   if (ext === 'docx') {
+    const zip=await JSZip.loadAsync(buffer)
+    const entries=Object.values(zip.files)
+    const bytes=entries.reduce((sum,item)=>sum+((item as unknown as {_data?:{uncompressedSize:number}})._data?.uncompressedSize||0),0)
+    if(!zip.file('word/document.xml')||entries.length>500||bytes>8000000)throw Error('Invalid or oversized DOCX')
     const result = await mammoth.convertToHtml({ buffer });
     return {
       title,

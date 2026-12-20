@@ -1,9 +1,10 @@
 'use client';
 
+import Turndown from "turndown"
 import React, { useState } from 'react';
 import { Editor } from '@tiptap/react';
 import {
-  Bold,
+  Link2, Bold,
   Italic,
   Underline as UnderlineIcon,
   Strikethrough,
@@ -24,7 +25,6 @@ import {
   FileUp,
   Printer,
   ChevronDown,
-  Check,
   FileText,
   FileCode,
 } from 'lucide-react';
@@ -55,23 +55,7 @@ export default function EditorToolbar({
   const handleExportMarkdown = () => {
     setExportOpen(false);
     const html = editor.getHTML();
-    // Simple HTML to markdown converter for download
-    let md = html
-      .replace(/<h1>(.*?)<\/h1>/gi, '# $1\n\n')
-      .replace(/<h2>(.*?)<\/h2>/gi, '## $1\n\n')
-      .replace(/<h3>(.*?)<\/h3>/gi, '### $1\n\n')
-      .replace(/<strong>(.*?)<\/strong>/gi, '**$1**')
-      .replace(/<b>(.*?)<\/b>/gi, '**$1**')
-      .replace(/<em>(.*?)<\/em>/gi, '*$1*')
-      .replace(/<i>(.*?)<\/i>/gi, '*$1*')
-      .replace(/<code>(.*?)<\/code>/gi, '`$1`')
-      .replace(/<blockquote><p>(.*?)<\/p><\/blockquote>/gi, '> $1\n\n')
-      .replace(/<li><p>(.*?)<\/p><\/li>/gi, '- $1\n')
-      .replace(/<li>(.*?)<\/li>/gi, '- $1\n')
-      .replace(/<p>(.*?)<\/p>/gi, '$1\n\n')
-      .replace(/<br\s*[\/]?>/gi, '\n')
-      .replace(/<[^>]+>/g, '');
-
+    const md=new Turndown({headingStyle:'atx'}).turndown(html)
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -87,7 +71,7 @@ export default function EditorToolbar({
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>${documentTitle}</title>
+  <title>${documentTitle.replaceAll('&','&amp;').replaceAll('<','&lt;')}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 800px; margin: 40px auto; line-height: 1.6; color: #1e293b; padding: 0 20px; }
     h1 { font-size: 2.2em; margin-bottom: 0.4em; }
@@ -156,10 +140,12 @@ export default function EditorToolbar({
             }
             onChange={(e) => {
               const val = e.target.value;
+const alignment=editor.getAttributes('paragraph').textAlign||editor.getAttributes('heading').textAlign||editor.state.doc.nodeAt(editor.state.selection.from)?.attrs.textAlign;
               if (val === 'p') editor.chain().focus().setParagraph().run();
               if (val === 'h1') editor.chain().focus().toggleHeading({ level: 1 }).run();
               if (val === 'h2') editor.chain().focus().toggleHeading({ level: 2 }).run();
               if (val === 'h3') editor.chain().focus().toggleHeading({ level: 3 }).run();
+if(alignment) editor.commands.setTextAlign(alignment);
             }}
             className="toolbar-select"
           >
@@ -204,7 +190,15 @@ export default function EditorToolbar({
           >
             <Strikethrough size={15} />
           </button>
-          <button
+          <button title="Edit link" className="toolbar-btn" disabled={!canEdit} onClick={()=>{
+const url=prompt('Enter an https:// link or clear to remove',editor.getAttributes('link').href||'')
+if(url===null)return
+const chain=editor.chain().focus().extendMarkRange('link')
+if(!url)return chain.unsetLink().run()
+if(!/^(https?:\/\/|mailto:)/i.test(url))return alert('Use an HTTP, HTTPS or mailto link.')
+chain.setLink({href:url}).run()
+}}><Link2 size={15}/></button>
+<button
             onClick={() => editor.chain().focus().toggleCode().run()}
             disabled={!canEdit}
             className={`toolbar-btn ${editor.isActive('code') ? 'is-active' : ''}`}

@@ -14,15 +14,8 @@ import {
   UploadCloud,
   FileText,
   Search,
-  Filter,
-  Users,
-  Clock,
-  MoreVertical,
   Trash2,
   Share2,
-  Sparkles,
-  CheckCircle2,
-  Lock,
   Calendar,
 } from 'lucide-react';
 
@@ -39,10 +32,12 @@ export default function DocumentDashboard() {
   const [activeShareDoc, setActiveShareDoc] = useState<DocumentItem | null>(null);
 
   // Fetch documents for currently active user
-  const loadDocuments = async () => {
+  useEffect(()=>{
+ const loadDocuments = async () => {
     try {
-      setLoading(true);
+
       const res = await fetchWithAuth('/api/documents');
+      if(!res.ok)throw Error("Workspace unavailable")
       if (res.ok) {
         const data = await res.json();
         setDocuments(data.all || []);
@@ -55,15 +50,14 @@ export default function DocumentDashboard() {
     }
   };
 
-  useEffect(() => {
     loadDocuments();
-  }, [currentUser.id]);
+  }, [currentUser.id,fetchWithAuth,showToast]);
 
   // Handle document creation
   const handleCreateDocument = async (templateType?: 'spec' | 'meeting') => {
     try {
       let title = 'Untitled document';
-      let content = '<p>Start writing your document here...</p>';
+      let content = '<p></p>';
 
       if (templateType === 'spec') {
         title = 'Product Feature Specification';
@@ -94,13 +88,9 @@ export default function DocumentDashboard() {
 <li>Next sprint planning</li>
 </ul>
 <h2>Key Decisions</h2>
-<p>Align on atomic filesystem persistence and instant multi-user simulation.</p>
+<p>Record decisions and next steps.</p>
 <h2>Action Items</h2>
-<ol>
-<li>Complete automated test suite — Bob</li>
-<li>Finalize UI layout and typography — Charlie</li>
-<li>Prepare walkthrough recording and documentation — Alice</li>
-</ol>`;
+<ol><li>Assign an owner and a due date</li></ol>`;
       }
 
       const res = await fetchWithAuth('/api/documents', {
@@ -114,7 +104,8 @@ export default function DocumentDashboard() {
 
       showToast(`Created "${data.document.title}"`, 'success');
       router.push(`/documents/${data.document.id}`);
-    } catch (err: any) {
+    } catch (cause) {
+      const err=cause instanceof Error?cause:new Error('Request failed')
       showToast(err.message, 'error');
     }
   };
@@ -133,7 +124,8 @@ export default function DocumentDashboard() {
 
       setDocuments((prev) => prev.filter((d) => d.id !== docId));
       showToast(`Deleted "${title}"`, 'info');
-    } catch (err: any) {
+    } catch (cause) {
+      const err=cause instanceof Error?cause:new Error('Request failed')
       showToast(err.message, 'error');
     }
   };
@@ -193,10 +185,10 @@ export default function DocumentDashboard() {
               </span>
             </div>
             <h1 style={{ fontSize: '26px', fontWeight: 800, letterSpacing: '-0.025em', marginBottom: '6px' }}>
-              Collaborative Document Workspace
+              Your DocSync workspace
             </h1>
             <p style={{ fontSize: '14px', color: '#c7d2fe', maxWidth: '600px' }}>
-              Create, edit, share, and import rich-text documents with real-time permissions. Use the top switcher to test Alice, Bob, and Charlie.
+              Start a draft, import a file or invite someone to write with you.
             </p>
           </div>
 
@@ -225,9 +217,9 @@ export default function DocumentDashboard() {
           <h2 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '14px' }}>
             Start a new document
           </h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%,220px), 1fr))', gap: '16px' }}>
             {/* Blank */}
-            <div
+            <div role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.currentTarget.click()}}}
               onClick={() => handleCreateDocument()}
               style={{
                 background: '#ffffff',
@@ -262,7 +254,7 @@ export default function DocumentDashboard() {
             </div>
 
             {/* Import File */}
-            <div
+            <div role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.currentTarget.click()}}}
               onClick={() => setIsImportModalOpen(true)}
               style={{
                 background: '#ffffff',
@@ -297,7 +289,7 @@ export default function DocumentDashboard() {
             </div>
 
             {/* Product Spec */}
-            <div
+            <div role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.currentTarget.click()}}}
               onClick={() => handleCreateDocument('spec')}
               style={{
                 background: '#ffffff',
@@ -332,7 +324,7 @@ export default function DocumentDashboard() {
             </div>
 
             {/* Meeting Notes */}
-            <div
+            <div role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.currentTarget.click()}}}
               onClick={() => handleCreateDocument('meeting')}
               style={{
                 background: '#ffffff',
@@ -444,13 +436,13 @@ export default function DocumentDashboard() {
           {/* Loading State */}
           {loading && (
             <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--text-muted)' }}>
-              Loading workspace documents...
+              <div className="skeleton" role="status">Loading documents...</div>
             </div>
           )}
 
           {/* Document Grid */}
           {!loading && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '20px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%,320px), 1fr))', gap: '20px' }}>
               {filteredDocuments.map((doc) => {
                 const isDocOwner = doc.ownerId === currentUser.id;
                 const userPermission = doc.userPermission || (isDocOwner ? 'owner' : 'view');
@@ -527,7 +519,7 @@ export default function DocumentDashboard() {
                           >
                             {doc.owner?.avatar || 'OW'}
                           </div>
-                          {(doc.shares || []).slice(0, 2).map((share, idx) => (
+                          {(doc.shares || []).slice(0, 2).map((share) => (
                             <div
                               key={share.id}
                               className="avatar-badge"
@@ -596,7 +588,7 @@ export default function DocumentDashboard() {
                 {searchQuery
                   ? `No documents matching "${searchQuery}"`
                   : activeTab === 'shared'
-                  ? 'No documents shared with you yet. Try switching to another user!'
+                  ? 'No documents shared with you yet.'
                   : 'Get started by creating a new document or importing a file.'}
               </p>
               <button

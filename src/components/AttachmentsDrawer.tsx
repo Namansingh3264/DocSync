@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
-import { DocumentItem, DocumentAttachment } from '@/types';
+import { DocumentItem } from '@/types';
 import { useUser } from '@/context/UserContext';
 import { useToast } from '@/context/ToastContext';
-import { Paperclip, X, Upload, Trash2, Download, File, FileText, Image as ImageIcon } from 'lucide-react';
+import { Paperclip, X, Upload, Trash2, Download, FileText, Image as ImageIcon } from 'lucide-react';
 
 interface AttachmentsDrawerProps {
   document: DocumentItem;
@@ -34,9 +34,9 @@ export default function AttachmentsDrawer({
     if (!e.target.files || !e.target.files[0]) return;
     const file = e.target.files[0];
 
-    // Max 10MB limit for demo
-    if (file.size > 10 * 1024 * 1024) {
-      showToast('File size exceeds 10MB limit', 'error');
+    // Max 1 MB limit
+    if (file.size > 1000000) {
+      showToast('File size exceeds 1 MB limit', 'error');
       return;
     }
 
@@ -56,7 +56,8 @@ export default function AttachmentsDrawer({
       onDocumentUpdated(data.document);
       showToast(`Attached "${file.name}"`, 'success');
       if (fileInputRef.current) fileInputRef.current.value = '';
-    } catch (err: any) {
+    } catch (cause) {
+      const err=cause instanceof Error?cause:new Error('Request failed')
       showToast(err.message, 'error');
     } finally {
       setIsUploading(false);
@@ -78,7 +79,8 @@ export default function AttachmentsDrawer({
 
       onDocumentUpdated(data.document);
       showToast('Attachment removed', 'info');
-    } catch (err: any) {
+    } catch (cause) {
+      const err=cause instanceof Error?cause:new Error('Request failed')
       showToast(err.message, 'error');
     }
   };
@@ -107,7 +109,7 @@ export default function AttachmentsDrawer({
           top: 0,
           right: 0,
           bottom: 0,
-          width: '380px',
+          width:'min(100vw,380px)',
           background: '#ffffff',
           boxShadow: 'var(--shadow-xl)',
           borderLeft: '1px solid var(--border-subtle)',

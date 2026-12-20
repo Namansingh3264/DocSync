@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { DocumentItem, DocumentVersion } from '@/types';
 import { useUser } from '@/context/UserContext';
 import { useToast } from '@/context/ToastContext';
-import { History, X, RotateCcw, Clock, Check, User } from 'lucide-react';
+import { History, X, RotateCcw, User } from 'lucide-react';
 
 interface VersionHistoryDrawerProps {
   document: DocumentItem;
@@ -23,7 +23,6 @@ export default function VersionHistoryDrawer({
 }: VersionHistoryDrawerProps) {
   const { fetchWithAuth } = useUser();
   const { showToast } = useToast();
-  const [selectedVersion, setSelectedVersion] = useState<DocumentVersion | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
 
   if (!isOpen) return null;
@@ -40,7 +39,7 @@ export default function VersionHistoryDrawer({
       const res = await fetchWithAuth(`/api/documents/${document.id}/versions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ versionId: version.id }),
+        body: JSON.stringify({ versionId: version.id,revision:document.revision,epoch:document.epoch }),
       });
 
       const data = await res.json();
@@ -49,7 +48,8 @@ export default function VersionHistoryDrawer({
       onVersionRestored(data.document);
       showToast(`Document restored to version saved by ${version.savedByName}`, 'success');
       onClose();
-    } catch (err: any) {
+    } catch (cause) {
+      const err=cause instanceof Error?cause:new Error('Request failed')
       showToast(err.message, 'error');
     } finally {
       setIsRestoring(false);
@@ -74,7 +74,7 @@ export default function VersionHistoryDrawer({
           top: 0,
           right: 0,
           bottom: 0,
-          width: '380px',
+          width:'min(100vw,380px)',
           background: '#ffffff',
           boxShadow: 'var(--shadow-xl)',
           borderLeft: '1px solid var(--border-subtle)',
@@ -157,7 +157,7 @@ export default function VersionHistoryDrawer({
 
                 {ver.summary && (
                   <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px', fontStyle: 'italic' }}>
-                    "{ver.summary}"
+                    {ver.summary}
                   </p>
                 )}
 

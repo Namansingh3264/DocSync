@@ -52,4 +52,9 @@ Second paragraph with details.`;
       /Unsupported file format: .zip/
     );
   });
-});
+
+  it('rejects invalid UTF-8 and mislabeled DOCX files', async () => {
+    await expect(parseUploadedFile(Buffer.from([255]),'file.txt')).rejects.toThrow()
+    await expect(parseUploadedFile(Buffer.from('not an archive'),'file.docx')).rejects.toThrow()
+  })
+})

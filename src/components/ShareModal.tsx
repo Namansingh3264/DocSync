@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
-import { DocumentItem, User } from '@/types';
+import { DocumentItem } from '@/types';
 import { useUser } from '@/context/UserContext';
 import { useToast } from '@/context/ToastContext';
-import { X, UserPlus, Check, Trash2, Copy, Shield, ShieldCheck, Eye, Edit3 } from 'lucide-react';
+import { X, UserPlus, Check, Trash2, Copy, ShieldCheck } from 'lucide-react';
 
 interface ShareModalProps {
   document: DocumentItem;
@@ -19,7 +19,7 @@ export default function ShareModal({
   onClose,
   onDocumentUpdated,
 }: ShareModalProps) {
-  const { users, currentUser, fetchWithAuth } = useUser();
+  const { currentUser, fetchWithAuth } = useUser();
   const { showToast } = useToast();
 
   const [selectedUserId, setSelectedUserId] = useState<string>('');
@@ -29,14 +29,8 @@ export default function ShareModal({
 
   if (!isOpen) return null;
 
-  // Filter out users who are already owner or already shared
-  const availableUsers = users.filter((u) => {
-    if (u.id === document.ownerId) return false;
-    return !(document.shares || []).some((s) => s.userId === u.id);
-  });
-
   const isOwner = document.ownerId === currentUser.id;
-  const canManageSharing = isOwner || document.userPermission === 'edit';
+  const canManageSharing = isOwner;
 
   const handleAddShare = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,9 +55,9 @@ export default function ShareModal({
 
       onDocumentUpdated(data.document);
       setSelectedUserId('');
-      const targetUser = users.find((u) => u.id === selectedUserId);
-      showToast(`Shared "${document.title}" with ${targetUser?.name || 'user'}`, 'success');
-    } catch (err: any) {
+      showToast('Document shared', 'success')
+    } catch (cause) {
+      const err=cause instanceof Error?cause:new Error('Request failed')
       showToast(err.message, 'error');
     } finally {
       setIsSubmitting(false);
@@ -86,7 +80,8 @@ export default function ShareModal({
 
       onDocumentUpdated(data.document);
       showToast('Updated collaborator permission', 'success');
-    } catch (err: any) {
+    } catch (cause) {
+      const err=cause instanceof Error?cause:new Error('Request failed')
       showToast(err.message, 'error');
     }
   };
@@ -104,14 +99,15 @@ export default function ShareModal({
 
       onDocumentUpdated(data.document);
       showToast('Removed collaborator access', 'info');
-    } catch (err: any) {
+    } catch (cause) {
+      const err=cause instanceof Error?cause:new Error('Request failed')
       showToast(err.message, 'error');
     }
   };
 
-  const handleCopyLink = () => {
-    const url = window.location.href;
-    navigator.clipboard.writeText(url);
+  const handleCopyLink = async () => {
+    const url = window.location.origin + "/documents/" + document.id;
+    try{await navigator.clipboard.writeText(url)}catch{window.prompt('Copy document link',url);return}
     setCopiedLink(true);
     showToast('Document link copied to clipboard', 'info');
     setTimeout(() => setCopiedLink(false), 2500);
@@ -119,11 +115,11 @@ export default function ShareModal({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <ShieldCheck size={20} style={{ color: 'var(--primary)' }} />
-            <h3 className="modal-title">Share "{document.title}"</h3>
+            <h3 className="modal-title">Share {document.title}</h3>
           </div>
           <button onClick={onClose} className="modal-close-btn" aria-label="Close">
             <X size={18} />
@@ -137,28 +133,9 @@ export default function ShareModal({
               <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '8px' }}>
                 Add team members
               </label>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <select
-                  value={selectedUserId}
-                  onChange={(e) => setSelectedUserId(e.target.value)}
-                  style={{
-                    flex: 1,
-                    padding: '8px 12px',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--border-strong)',
-                    fontSize: '14px',
-                    background: '#ffffff',
-                    outline: 'none',
-                  }}
-                >
-                  <option value="">Select a team member...</option>
-                  {availableUsers.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.name} ({user.role} - {user.email})
-                    </option>
-                  ))}
-                </select>
-
+              <div style={{ display: 'flex', flexWrap:'wrap', gap: '8px' }}>
+<input aria-label="Collaborator email" type="email" required placeholder="Registered email" value={selectedUserId} onChange={e=>setSelectedUserId(e.target.value.trim())} style={{flex:1,minWidth:0,padding:8}}/>
+<p style={{width:'100%',fontSize:12}}>Confirm the address with your collaborator. Account emails are unverified.</p>
                 <select
                   value={selectedPermission}
                   onChange={(e) => setSelectedPermission(e.target.value as 'edit' | 'view')}
@@ -189,7 +166,7 @@ export default function ShareModal({
             </form>
           ) : (
             <div style={{ padding: '10px 14px', background: 'var(--warning-light)', borderRadius: 'var(--radius-md)', marginBottom: '20px', fontSize: '13px', color: '#92400e' }}>
-              You have view-only access to this document. Only the owner or editors can invite collaborators.
+              Only the owner can invite collaborators.
             </div>
           )}
 

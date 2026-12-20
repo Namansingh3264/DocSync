@@ -2,7 +2,7 @@
 
 import React, { use, useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+
 import DocumentEditor from '@/components/DocumentEditor';
 import { useUser } from '@/context/UserContext';
 import { DocumentItem } from '@/types';
@@ -40,7 +40,8 @@ function DocumentPageContent({ params }: PageProps) {
         if (isMounted) {
           setDocument(data.document);
         }
-      } catch (err: any) {
+      } catch (cause) {
+      const err=cause instanceof Error?cause:new Error('Request failed')
         if (isMounted) {
           setError(err.message || 'Could not load document');
         }
@@ -56,7 +57,7 @@ function DocumentPageContent({ params }: PageProps) {
     return () => {
       isMounted = false;
     };
-  }, [id, currentUser.id]);
+  }, [id, currentUser.id,fetchWithAuth]);
 
   if (loading) {
     return (

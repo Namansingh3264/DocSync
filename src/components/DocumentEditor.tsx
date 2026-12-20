@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
-import TextAlign from '@tiptap/extension-text-align';
+import { Extension } from '@tiptap/core';
+import { extensions } from '@/lib/schema';
+import { collab, getVersion, sendableSteps, receiveTransaction } from 'prosemirror-collab';
+import { Step } from '@tiptap/pm/transform';
+import type { Change } from '@/lib/content';
 import Placeholder from '@tiptap/extension-placeholder';
 import { DocumentItem } from '@/types';
 import { useUser } from '@/context/UserContext';
@@ -15,7 +17,7 @@ import ShareModal from './ShareModal';
 import FileUploadModal from './FileUploadModal';
 import VersionHistoryDrawer from './VersionHistoryDrawer';
 import AttachmentsDrawer from './AttachmentsDrawer';
-import { Lock, Eye, AlertCircle, Clock, BookOpen } from 'lucide-react';
+import { Eye, Clock } from 'lucide-react';
 
 interface DocumentEditorProps {
   initialDocument: DocumentItem;
@@ -38,143 +40,165 @@ export default function DocumentEditor({ initialDocument }: DocumentEditorProps)
   const canEdit = isOwner || userShare?.permission === 'edit';
   const isViewOnly = !canEdit;
 
-  // Stats
-  const [wordCount, setWordCount] = useState(0);
-  const [charCount, setCharCount] = useState(0);
-
-  const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Auto-save function
-  const saveDocumentContent = useCallback(
-    async (content: string, title?: string) => {
-      if (isViewOnly) return;
-
-      try {
-        setSaveStatus('saving');
-        const res = await fetchWithAuth(`/api/documents/${document.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: title || document.title,
-            content,
-          }),
-        });
-
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to save document');
-
-        setDocument(data.document);
-        setSaveStatus('saved');
-      } catch (err: any) {
-        setSaveStatus('unsaved');
-        showToast(err.message || 'Auto-save failed', 'error');
-      }
-    },
-    [document.id, document.title, isViewOnly, fetchWithAuth, showToast]
-  );
-
-  // TipTap Editor instance
+  const [online, setOnline] = useState<string[]>([]);
+  const [issue, setIssue] = useState('');
+  const wake = useRef(() => {});
   const editor = useEditor({
     immediatelyRender: false,
+    shouldRerenderOnTransaction: true,
     extensions: [
-      StarterKit.configure({
-        heading: { levels: [1, 2, 3] },
-      }),
-      Underline,
-      TextAlign.configure({
-        types: ['heading', 'paragraph'],
-      }),
-      Placeholder.configure({
-        placeholder: 'Write your thoughts, paste text, or use the toolbar above...',
+      ...extensions,
+      Placeholder.configure({ placeholder: 'Write your thoughts...' }),
+      Extension.create({
+        name: 'syncSteps',
+        addProseMirrorPlugins() {
+          return [collab({ version: initialDocument.revision ?? 0 })];
+        },
       }),
     ],
-    content: document.content || '<p></p>',
+    content: initialDocument.body ?? initialDocument.content,
     editable: canEdit,
     onUpdate: ({ editor }) => {
-      if (isViewOnly) return;
-      setSaveStatus('unsaved');
-
-      // Update metrics
-      const text = editor.getText();
-      const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-      setWordCount(words);
-      setCharCount(text.length);
-
-      // Debounce auto-save by 1000ms
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(() => {
-        saveDocumentContent(editor.getHTML());
-      }, 1000);
+      if (sendableSteps(editor.state)) {
+        setSaveStatus('unsaved');
+        wake.current();
+      }
     },
   });
-
-  // Keep editor editability in sync with active user permission
+  const text = editor?.getText() ?? '';
+  const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
+  const charCount = text.length;
   useEffect(() => {
-    if (editor) {
-      editor.setEditable(canEdit);
-    }
+    editor?.setEditable(canEdit, false);
   }, [editor, canEdit]);
-
-  // Sync document state when user switches or doc reloads
   useEffect(() => {
-    const fetchLatestDoc = async () => {
+    if (!editor) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>,
+      busy = false,
+      stopped = false;
+    function schedule(ms: number) {
+      clearTimeout(timer);
+      if (!stopped && !controller.signal.aborted) timer = setTimeout(sync, ms);
+    }
+    async function sync() {
+      if (!editor || editor.isDestroyed || busy || stopped) return;
+      busy = true;
+      const pending = sendableSteps(editor.state);
+      if (pending) setSaveStatus('saving');
+      let delay = 1600;
       try {
-        const res = await fetchWithAuth(`/api/documents/${document.id}`);
-        if (res.ok) {
-          const data = await res.json();
-          setDocument(data.document);
-          if (editor && editor.getHTML() !== data.document.content) {
-            editor.commands.setContent(data.document.content);
+        const res = await fetchWithAuth('/api/documents/' + initialDocument.id + '/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+          body: JSON.stringify({
+            epoch: initialDocument.epoch,
+            revision: getVersion(editor.state),
+            client: pending?.clientID ?? 0,
+            steps: pending?.steps.slice(0, 500).map((step) => step.toJSON()) ?? [],
+          }),
+        });
+        const data = await res.json();
+        if (controller.signal.aborted) return;
+        if (!res.ok) {
+          if (res.status === 409 && !sendableSteps(editor.state)) {
+            location.reload();
+            return;
           }
+          if ([400, 403, 404, 409, 413].includes(res.status)) {
+            stopped = true;
+            editor.setEditable(false, false);
+            setIssue(data.error + ' Export any pending changes before reloading.');
+            if (!sendableSteps(editor.state) && [403, 404].includes(res.status)) location.replace('/');
+            return;
+          }
+          throw Error();
         }
-      } catch (err) {
-        console.error('Error fetching latest document state:', err);
+        if (data.reload) {
+          if (!sendableSteps(editor.state)) location.reload();
+          else delay = 50;
+          return;
+        }
+        const changes: Change[] = data.changes;
+        if (changes.length) {
+          editor.view.dispatch(
+            receiveTransaction(
+              editor.state,
+              changes.map((c) => Step.fromJSON(editor.schema, c.step)),
+              changes.map((c) => c.client),
+            ),
+          );
+        }
+        setDocument((prev) => ({ ...prev, ...data.document }));
+        setOnline(data.online);
+        setIssue('');
+        if (sendableSteps(editor.state)) delay = 50;
+      } catch {
+        if (!controller.signal.aborted) {
+          setIssue('Connection interrupted. Retrying...');
+          delay = 3000;
+        }
+      } finally {
+        busy = false;
+        if (!controller.signal.aborted && !editor.isDestroyed)
+          setSaveStatus(sendableSteps(editor.state) ? 'unsaved' : 'saved');
+        schedule(delay);
+      }
+    }
+    wake.current = () => schedule(350);
+    const save = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 's') {
+        event.preventDefault();
+        sync();
       }
     };
-
-    fetchLatestDoc();
-  }, [currentUser.id]);
-
-  // Calculate initial metrics
-  useEffect(() => {
-    if (editor) {
-      const text = editor.getText();
-      setWordCount(text.trim() ? text.trim().split(/\s+/).length : 0);
-      setCharCount(text.length);
-    }
-  }, [editor]);
-
-  // Keyboard shortcut Ctrl+S
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-        e.preventDefault();
-        if (editor && canEdit) {
-          saveDocumentContent(editor.getHTML());
-          showToast('Document saved to cloud', 'success');
-        }
-      }
+    const before = (e: BeforeUnloadEvent) => {
+      if (!editor.isDestroyed && sendableSteps(editor.state)) e.preventDefault();
     };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editor, canEdit, saveDocumentContent, showToast]);
-
-  const handleTitleChange = async (newTitle: string) => {
-    if (isViewOnly) return;
-    setDocument((prev) => ({ ...prev, title: newTitle }));
-    await saveDocumentContent(editor ? editor.getHTML() : document.content, newTitle);
-    showToast('Document renamed', 'success');
-  };
-
-  const handleInsertImportedContent = (importedContent: string, importedTitle?: string) => {
-    if (editor && canEdit) {
-      editor.commands.insertContent(importedContent);
-      saveDocumentContent(editor.getHTML());
-      showToast('Imported content inserted into draft', 'success');
+    const reconnect = () => schedule(0);
+    window.addEventListener('online', reconnect);
+    window.addEventListener('beforeunload', before);
+    window.addEventListener('keydown', save);
+    schedule(0);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      window.removeEventListener('online', reconnect);
+      window.removeEventListener('keydown', save);
+      window.removeEventListener('beforeunload', before);
+    };
+  }, [editor, initialDocument, fetchWithAuth]);
+  async function handleTitleChange(title: string) {
+    try {
+      const res = await fetchWithAuth('/api/documents/' + document.id, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, previous: document.title }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw Error(result.error);
+      setDocument((prev) => ({ ...prev, title }));
+      showToast('Document renamed', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Rename failed', 'error');
     }
-  };
-
+  }
+  function handleInsertImportedContent(html: string) {
+    if (canEdit) editor?.chain().focus().insertContent(html).run();
+  }
+  async function openDrawer(kind: 'versions' | 'attachments') {
+    try {
+      const res = await fetchWithAuth('/api/documents/' + document.id);
+      if (!res.ok) throw Error();
+      const data = await res.json();
+      setDocument(data.document);
+      if (kind === 'versions') setIsVersionsOpen(true);
+      else setIsAttachmentsOpen(true);
+    } catch {
+      showToast('Could not load document details', 'error');
+    }
+  }
   const readingTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
 
   return (
@@ -189,12 +213,17 @@ export default function DocumentEditor({ initialDocument }: DocumentEditorProps)
         sharesCount={(document.shares || []).length}
       />
 
-      {/* View Only Alert Banner */}
+      {issue && (
+        <div className="view-only-banner" role="alert">
+          {issue}
+        </div>
+      )}
       {isViewOnly && (
         <div className="view-only-banner animate-fade-in">
           <Eye size={16} />
           <span>
-            <strong>View only:</strong> You do not have edit permissions for this document. You can read, export, or print.
+            <strong>View only:</strong> You do not have edit permissions for this document. You can read,
+            export, or print.
           </span>
         </div>
       )}
@@ -203,8 +232,8 @@ export default function DocumentEditor({ initialDocument }: DocumentEditorProps)
       <EditorToolbar
         editor={editor}
         canEdit={canEdit}
-        onOpenAttachments={() => setIsAttachmentsOpen(true)}
-        onOpenVersions={() => setIsVersionsOpen(true)}
+        onOpenAttachments={() => openDrawer('attachments')}
+        onOpenVersions={() => openDrawer('versions')}
         onOpenFileImport={() => setIsImportOpen(true)}
         attachmentsCount={(document.attachments || []).length}
         documentTitle={document.title}
@@ -220,6 +249,9 @@ export default function DocumentEditor({ initialDocument }: DocumentEditorProps)
       {/* Bottom Status Bar */}
       <footer className="editor-status-bar">
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+          <span className="presence">
+            &#9679; Online ({online.length}) {online.join(', ')}
+          </span>
           <span>{wordCount.toLocaleString()} words</span>
           <span>{charCount.toLocaleString()} characters</span>
           <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -260,9 +292,9 @@ export default function DocumentEditor({ initialDocument }: DocumentEditorProps)
         onClose={() => setIsVersionsOpen(false)}
         onVersionRestored={(restoredDoc) => {
           setDocument(restoredDoc);
-          if (editor) editor.commands.setContent(restoredDoc.content);
+          location.reload();
         }}
-        canEdit={canEdit}
+        canEdit={canEdit && saveStatus === 'saved'}
       />
 
       <AttachmentsDrawer

@@ -4,7 +4,7 @@ export const SEED_USERS: User[] = [
   {
     id: 'usr_alice',
     name: 'Alice Chen',
-    email: 'alice@ajaia.internal',
+    email: 'alice@docsync.internal',
     avatar: 'AC',
     role: 'Product Lead',
     color: '#4F46E5', // Indigo
@@ -12,7 +12,7 @@ export const SEED_USERS: User[] = [
   {
     id: 'usr_bob',
     name: 'Bob Martin',
-    email: 'bob@ajaia.internal',
+    email: 'bob@docsync.internal',
     avatar: 'BM',
     role: 'Staff Engineer',
     color: '#059669', // Emerald
@@ -20,7 +20,7 @@ export const SEED_USERS: User[] = [
   {
     id: 'usr_charlie',
     name: 'Charlie Patel',
-    email: 'charlie@ajaia.internal',
+    email: 'charlie@docsync.internal',
     avatar: 'CP',
     role: 'Lead Designer',
     color: '#D97706', // Amber

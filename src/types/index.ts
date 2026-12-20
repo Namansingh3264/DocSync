@@ -40,6 +40,9 @@ export interface DocumentVersion {
 }
 
 export interface DocumentItem {
+  revision?: number;
+  epoch?: string;
+  body?: import('@tiptap/core').JSONContent;
   id: string;
   title: string;
   content: string;
