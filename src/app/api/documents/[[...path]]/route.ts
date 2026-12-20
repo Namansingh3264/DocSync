@@ -61,17 +61,20 @@ async function route(req: NextRequest, context: { params: Promise<{ path?: strin
       return { document: { ...doc, owner: user, userPermission: 'owner' } };
     }
     if (!id) fail(405, 'Method not allowed');
+    const sync = action === 'sync' && method === 'POST';
     return sql.begin(async (tx) => {
       const [row] = await tx`select * from ds_documents where id=${id} for update`;
+      // A poll can outlive its document. Return only the terminal state, never document data.
+      if (!row && sync) return { ended: 'deleted' };
       if (!row) fail(404, 'Document unavailable');
       const doc: DocumentItem = row.payload;
       const users: User[] = [user];
       const store = workspace({ users, documents: [doc] });
       const role = store.getDocumentById(id, user.id)?.userPermission;
+      if (!role && sync) return { ended: 'revoked' };
       if (!role) fail(403, 'Access denied');
       const owner = role === 'owner';
       const writable = role !== 'view';
-      const sync = action === 'sync' && method === 'POST';
       const packet = sync ? syncInput.parse(input) : null;
       const read = method === 'GET' && !action;
       if (!read && !writable && (!packet || packet.steps.length)) fail(403, 'View only');

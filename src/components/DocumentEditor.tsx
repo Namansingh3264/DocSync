@@ -9,6 +9,7 @@ import { Step } from '@tiptap/pm/transform';
 import type { Change } from '@/lib/content';
 import Placeholder from '@tiptap/extension-placeholder';
 import { DocumentItem } from '@/types';
+import { useRouter } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
 import { useToast } from '@/context/ToastContext';
 import Navbar from './Navbar';
@@ -26,6 +27,7 @@ interface DocumentEditorProps {
 export default function DocumentEditor({ initialDocument }: DocumentEditorProps) {
   const { currentUser, fetchWithAuth } = useUser();
   const { showToast } = useToast();
+  const router = useRouter();
 
   const [document, setDocument] = useState<DocumentItem>(initialDocument);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'unsaved'>('saved');
@@ -101,16 +103,36 @@ export default function DocumentEditor({ initialDocument }: DocumentEditorProps)
         });
         const data = await res.json();
         if (controller.signal.aborted) return;
+        if (data.ended || res.status === 404 || (res.status === 403 && data.error === 'Access denied')) {
+          stopped = true;
+          clearTimeout(timer);
+          editor.setEditable(false, false);
+          const message = data.ended === 'deleted' || res.status === 404
+            ? 'The owner deleted this document.'
+            : 'You no longer have access to this document.';
+          if (sendableSteps(editor.state) && window.confirm(
+            message + ' Your latest edits could not be saved. Download your draft before leaving?'
+          )) {
+            const file = new Blob([editor.getHTML()], { type: 'text/html;charset=utf-8' });
+            const link = window.document.createElement('a');
+            link.href = URL.createObjectURL(file);
+            link.download = 'docsync-unsaved-draft.html';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+          }
+          showToast(message, 'info');
+          router.replace('/');
+          return;
+        }
         if (!res.ok) {
           if (res.status === 409 && !sendableSteps(editor.state)) {
             location.reload();
             return;
           }
-          if ([400, 403, 404, 409, 413].includes(res.status)) {
+          if ([400, 403, 409, 413].includes(res.status)) {
             stopped = true;
             editor.setEditable(false, false);
             setIssue(data.error + ' Export any pending changes before reloading.');
-            if (!sendableSteps(editor.state) && [403, 404].includes(res.status)) location.replace('/');
             return;
           }
           throw Error();
@@ -168,7 +190,7 @@ export default function DocumentEditor({ initialDocument }: DocumentEditorProps)
       window.removeEventListener('keydown', save);
       window.removeEventListener('beforeunload', before);
     };
-  }, [editor, initialDocument, fetchWithAuth]);
+  }, [editor, initialDocument, fetchWithAuth, router, showToast]);
   async function handleTitleChange(title: string) {
     try {
       const res = await fetchWithAuth('/api/documents/' + document.id, {

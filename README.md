@@ -442,7 +442,7 @@ npm run test:browser
 
 The browser script creates random accounts, removes its test documents on success and leaves the accounts in the test database. Never point it at production.
 
-**Known test timing issue.** After access is revoked, the owner can delete a test document before the other tab polls again. That final sync returns 404 for the deleted document. The browser suite counts this response as a failure even when the workflow assertions pass.
+The browser suite also checks that a deleted document or revoked access stops synchronization and returns the affected collaborator to the dashboard.
 
 ## Deployment architecture
 

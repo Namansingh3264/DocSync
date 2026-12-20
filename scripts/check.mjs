@@ -101,9 +101,28 @@ try {
   expect(
     (await b.request.put(api, { data: { title: 'Denied', previous: 'Check ' + run } })).status(),
   ).toBe(403);
+  let polls = 0;
+  b.on('request', (request) => {
+    if (request.url() === api + '/sync') polls++;
+  });
+  async function expectExit(message) {
+    await b.waitForURL(new URL('/', url).href);
+    await expect(b.getByText(message, { exact: true })).toBeVisible();
+    await expect(button(b, 'New Document')).toBeVisible();
+    const count = polls;
+    await b.evaluate(() => window.dispatchEvent(new Event('online')));
+    await b.waitForTimeout(2000);
+    expect(polls).toBe(count);
+  }
   await a.getByTitle('Remove access').click();
   await a.getByTitle('Remove access').waitFor({ state: 'hidden' });
   expect((await b.request.get(api)).status()).toBe(403);
+  await expectExit('You no longer have access to this document.');
+  await a.getByLabel('Collaborator email').fill('Writer' + run + '@example.com');
+  await button(a, 'Add').click();
+  await a.getByTitle('Remove access').waitFor();
+  await b.goto(link);
+  await expect(b.locator('.presence')).toContainText('Online (2)', { timeout: 15000 });
   await button(a, 'Close').click();
   await button(a, 'Export').click();
   const download = a.waitForEvent('download');
@@ -117,6 +136,8 @@ try {
   await a.getByTitle('Delete document').click();
   await a.getByTitle('Delete document').waitFor({ state: 'hidden' });
   expect((await a.request.get(api)).status()).toBe(404);
+  await expectExit('The owner deleted this document.');
+  console.log('revocation and deletion stopped polling, notified and redirected');
   const zip = new JSZip();
   zip.file(
     'word/document.xml',
